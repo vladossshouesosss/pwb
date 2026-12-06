@@ -307,9 +307,9 @@ async function deleteItem(id) {
         tx.onerror = () => reject(tx.error);
     });
 }
-function RouteCards({routeName, routeDiff, routeLength, routeNumber, onEdit, onDelete}){
+function RouteCards({routeName, routeDiff, routeLength, routeNumber, isSelected, onDetails, onEdit, onDelete}){
     return(
-        <article className="route-card">
+        <article className={isSelected ? 'route-card is-selected' : 'route-card'}>
             <h3>Маршрут №{routeNumber}</h3>
             <p>Назва: {routeName}
                 <br/>
@@ -319,7 +319,8 @@ function RouteCards({routeName, routeDiff, routeLength, routeNumber, onEdit, onD
                 <br/>
                 Складність: <span className={routeDiff}>{diffLabels[routeDiff] ?? 'Невідома'}</span>
             </p>
-            <a href="#route-info">Деталі маршруту</a>
+            {/* href still scrolls the page to the aside, onClick tells App which route was chosen */}
+            <a href="#route-info" onClick={onDetails}>Деталі маршруту</a>
             <div className="card-actions">
                 <button type="button" onClick={onEdit}>Редагувати</button>
                 <button type="button" onClick={onDelete}>Видалити</button>
@@ -481,7 +482,305 @@ const diffColors = {
     'medium-level': '#ffa500',
     'hard-level': '#ff0000',
 };
-const emptyForm = { name: '', lengthKm: '', difficulty: 'null' };
+//elevation profile of canvas
+
+// canvas size and inner paddings for axes labels
+const CHART = {
+    width: 640,
+    height: 280,
+    padding: { top: 24, right: 36, bottom: 36, left: 60 },
+};
+// duration of the line drawing animation, ms
+const PROFILE_ANIMATION_MS = 1500;
+// max change of height (m) between two neighbouring points, harder route = steeper hills
+const elevationStep = {
+    'easy-level': 12,
+    'medium-level': 25,
+    'hard-level': 45,
+};
+
+/*
+builds conditional elevation points along the route
+there are no real heights in our data, so they are generated
+with seeded(), which gives the same profile for the same route every time.
+number of points depends on distanceKm, steepness depends on difficulty
+returns array of {km, elevation}
+ */
+function buildElevationProfile(route){
+    const distance = Number(route.distanceKm);
+    if (!(distance > 0)) {
+        return [];
+    }
+    const count = Math.min(40, Math.max(8, Math.round(distance / 3)));
+    const step = elevationStep[route.difficulty] ?? 20;
+    const seed = Number(route.id) || 1;
+    // start height is about 110-180 m, like in Kyiv region
+    let elevation = 110 + seeded(seed) * 70;
+    const points = [];
+    for (let i = 0; i <= count; i++) {
+        if (i > 0) {
+            elevation += (seeded(seed * 100 + i) - 0.5) * 2 * step;
+            elevation = Math.max(90, elevation);
+        }
+        points.push({ km: distance * i / count, elevation: Math.round(elevation) });
+    }
+    return points;
+}
+
+// min / max height and total climb (sum of all rises) of the profile
+function getProfileStats(points){
+    const heights = points.map((p) => p.elevation);
+    let ascent = 0;
+    for (let i = 1; i < points.length; i++) {
+        ascent += Math.max(0, points[i].elevation - points[i - 1].elevation);
+    }
+    return { min: Math.min(...heights), max: Math.max(...heights), ascent };
+}
+
+/*
+returns visible part of the profile for current animation progress (0..1)
+last point is interpolated between two neighbours, so the line grows smoothly
+ */
+function getVisiblePoints(points, progress){
+    const totalKm = points[points.length - 1].km;
+    const visibleKm = totalKm * progress;
+    const visible = [];
+    for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        if (p.km <= visibleKm) {
+            visible.push(p);
+            continue;
+        }
+        const prev = points[i - 1];
+        const t = (visibleKm - prev.km) / (p.km - prev.km);
+        visible.push({ km: visibleKm, elevation: prev.elevation + (p.elevation - prev.elevation) * t });
+        break;
+    }
+    return visible;
+}
+
+/*
+draws one frame of the chart:
+clears canvas, draws grid with labels, then the part of the line
+that is visible at current progress, filled area under it and a marker on its end
+ */
+function drawElevationFrame(ctx, points, progress, color){
+    const { width, height, padding } = CHART;
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
+
+    // without clearRect new frame would be drawn over the previous one
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.fillStyle = '#f7f5ec';
+    ctx.fillRect(0, 0, width, height);
+
+    // round axis limits to 20 m, so labels look nice
+    const heights = points.map((p) => p.elevation);
+    const minE = Math.floor((Math.min(...heights) - 10) / 20) * 20;
+    const maxE = Math.ceil((Math.max(...heights) + 10) / 20) * 20;
+    const totalKm = points[points.length - 1].km;
+    const toX = (km) => padding.left + (km / totalKm) * plotW;
+    const toY = (e) => padding.top + ((maxE - e) / (maxE - minE)) * plotH;
+
+    // horizontal grid and height labels
+    ctx.font = '12px sans-serif';
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#ddd6bd';
+    ctx.fillStyle = '#4A5844';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    const ySteps = 4;
+    for (let i = 0; i <= ySteps; i++) {
+        const e = minE + ((maxE - minE) * i) / ySteps;
+        const y = toY(e);
+        ctx.beginPath();
+        ctx.moveTo(padding.left, y);
+        ctx.lineTo(width - padding.right, y);
+        ctx.stroke();
+        ctx.fillText(Math.round(e) + ' м', padding.left - 8, y);
+    }
+
+    // distance labels under the chart
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const xSteps = 4;
+    for (let i = 0; i <= xSteps; i++) {
+        const km = (totalKm * i) / xSteps;
+        ctx.fillText(km.toFixed(1) + ' км', toX(km), height - padding.bottom + 10);
+    }
+
+    const visible = getVisiblePoints(points, progress);
+
+    // filled area under the line
+    ctx.beginPath();
+    ctx.moveTo(toX(visible[0].km), toY(minE));
+    for (const p of visible) {
+        ctx.lineTo(toX(p.km), toY(p.elevation));
+    }
+    ctx.lineTo(toX(visible[visible.length - 1].km), toY(minE));
+    ctx.closePath();
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // the profile line itself
+    ctx.beginPath();
+    visible.forEach((p, i) => {
+        if (i === 0) {
+            ctx.moveTo(toX(p.km), toY(p.elevation));
+        } else {
+            ctx.lineTo(toX(p.km), toY(p.elevation));
+        }
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // marker ("cyclist") on the end of drawn part with current height
+    const head = visible[visible.length - 1];
+    const headX = toX(head.km);
+    const headY = toY(head.elevation);
+    ctx.beginPath();
+    ctx.arc(headX, headY, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#161616';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(Math.round(head.elevation) + ' м', headX, headY - 10);
+
+    ctx.restore();
+}
+
+// draws message instead of chart, when route has no length
+function drawNoData(ctx){
+    const { width, height } = CHART;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#f7f5ec';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#4A5844';
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Немає даних про довжину маршруту', width / 2, height / 2);
+}
+
+/*
+canvas with elevation profile of chosen route
+every time route (or its data after editing) changes, or user presses "replay",
+animation starts again: requestAnimationFrame calls frame() before every repaint,
+frame() counts progress by time and redraws the chart.
+when progress reaches 1 the loop stops by itself,
+cleanup function cancels unfinished animation (cancelAnimationFrame)
+if user chooses another route or the route is deleted
+ */
+function ElevationChart({ route }){
+    const canvasRef = React.useRef(null);
+    const [replayCount, setReplayCount] = useState(0);
+    const [isAnimating, setIsAnimating] = useState(false);
+
+    // profile is recalculated only when data that affects it changes
+    const points = React.useMemo(
+        () => buildElevationProfile(route),
+        [route.id, route.distanceKm, route.difficulty]
+    );
+    const color = diffColors[route.difficulty] ?? '#666666';
+
+    React.useEffect(() => {
+        const ctx = canvasRef.current.getContext('2d');
+        if (points.length === 0) {
+            drawNoData(ctx);
+            return;
+        }
+
+        let frameId = null;
+        let startTime = null;
+
+        const frame = (time) => {
+            if (startTime === null) {
+                startTime = time;
+            }
+            const progress = Math.min((time - startTime) / PROFILE_ANIMATION_MS, 1);
+            drawElevationFrame(ctx, points, progress, color);
+            if (progress < 1) {
+                frameId = requestAnimationFrame(frame);
+            } else {
+                frameId = null;
+                setIsAnimating(false);
+            }
+        };
+
+        setIsAnimating(true);
+        frameId = requestAnimationFrame(frame);
+
+        return () => {
+            if (frameId !== null) {
+                cancelAnimationFrame(frameId);
+            }
+        };
+    }, [points, color, replayCount]);
+
+    const stats = points.length > 0 ? getProfileStats(points) : null;
+
+    return (
+        <div className="elevation-chart">
+            <canvas
+                ref={canvasRef}
+                width={CHART.width}
+                height={CHART.height}
+                aria-label="Профіль висоти маршруту"
+            />
+            {stats && (
+                <p className="elevation-stats">
+                    Мін. висота: {stats.min} м · Макс. висота: {stats.max} м · Набір висоти: {stats.ascent} м
+                    <br/>
+                    <small>Висоти умовні: згенеровані за довжиною та складністю маршруту.</small>
+                </p>
+            )}
+            <button
+                type="button"
+                onClick={() => setReplayCount((n) => n + 1)}
+                disabled={isAnimating || points.length === 0}
+            >
+                Повторити анімацію
+            </button>
+        </div>
+    );
+}
+
+/*
+content of aside "Детальна інформація"
+shows the same data as the card and elevation profile under it
+ */
+function RouteDetails({ route }){
+    if (!route) {
+        return <p>Оберіть маршрут зі списку, щоб переглянути деталі.</p>;
+    }
+    return (
+        <div className="route-details">
+            <h3>Маршрут №{route.id}</h3>
+            <p>
+                Назва: {route.name}
+                <br/>
+                Довжина: {route.distanceKm}км
+                <br/>
+                Прогнозований час: {Math.round(route.distanceKm / avgSpeed * 60)} хв.
+                <br/>
+                Складність: <span className={route.difficulty}>{diffLabels[route.difficulty] ?? 'Невідома'}</span>
+            </p>
+            <h4>Профіль висоти</h4>
+            <ElevationChart route={route}/>
+        </div>
+    );
+}
+
+const emptyForm = { name: '', distanceKm: '', difficulty: 'null' };
 
 function App() {
     const [items, setItems] = useState([]);
@@ -491,8 +790,12 @@ function App() {
     const [isLoading, setIsLoading] = useState(false);
     // 'loading' | 'ready' | 'error'
     const [dbStatus, setDbStatus] = useState('loading');
+    // id of the route opened in "Деталі маршруту" (null - nothing chosen)
+    const [selectedId, setSelectedId] = useState(null);
 
     const isReady = dbStatus === 'ready';
+    // route is taken from items by id, so after editing details show fresh data
+    const selectedRoute = items.find((r) => r.id === selectedId) ?? null;
 
     const visibleItems = form.difficulty === 'null'
         ? items
@@ -603,6 +906,8 @@ function App() {
         try {
             await deleteItem(id);
             if (editingId === id) resetForm();
+            // id can be given to a new route later, so details must be closed
+            if (selectedId === id) setSelectedId(null);
             await refresh();
         } catch (error) {
             console.error(error);
@@ -635,10 +940,13 @@ function App() {
 
     // the map lives in another section of the page, so it is rendered there through portal
     const mapRoot = document.getElementById('routes-map');
+    // details are in <aside> outside of routes-root, so they are rendered there through portal too
+    const detailsRoot = document.getElementById('route-details');
 
     return (
         <div className="routes-panel">
             {mapRoot && ReactDOM.createPortal(<RoutesMap items={items}/>, mapRoot)}
+            {detailsRoot && ReactDOM.createPortal(<RouteDetails route={selectedRoute}/>, detailsRoot)}
             <div className="cards">
                 {dbStatus === 'loading' && <p>Завантаження маршрутів…</p>}
                 {visibleItems.map((r) => (
@@ -648,6 +956,8 @@ function App() {
                         routeName={r.name}
                         routeLength={r.distanceKm}
                         routeDiff={r.difficulty}
+                        isSelected={r.id === selectedId}
+                        onDetails={() => setSelectedId(r.id)}
                         onEdit={() => handleEdit(r)}
                         onDelete={() => handleDelete(r.id)}
                     />
@@ -721,6 +1031,3 @@ function App() {
     );
 }
 ReactDOM.createRoot(document.getElementById('routes-root')).render(<App />);
-
-
-

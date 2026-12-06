@@ -228,3 +228,29 @@ a:visited{
         height: calc(3 * 210px + 2 * 16px);
     }
 }
+.route-card.is-selected {
+    outline: 3px solid #ffffff;
+    outline-offset: 3px;
+}
+
+.elevation-chart {
+    margin-top: 8px;
+}
+
+.elevation-chart canvas {
+    display: block;
+    width: 100%;
+    max-width: 640px;
+    height: auto;
+    border: 1px solid #d8d0b3;
+    border-radius: 6px;
+}
+
+.elevation-stats {
+    margin: 8px 0;
+}
+
+.elevation-stats small {
+    color: inherit;
+    opacity: 0.8;
+}
