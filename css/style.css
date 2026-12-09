@@ -228,11 +228,6 @@ a:visited{
         height: calc(3 * 210px + 2 * 16px);
     }
 }
-.route-card.is-selected {
-    outline: 3px solid #ffffff;
-    outline-offset: 3px;
-}
-
 .elevation-chart {
     margin-top: 8px;
 }
@@ -253,4 +248,40 @@ a:visited{
 .elevation-stats small {
     color: inherit;
     opacity: 0.8;
+}
+
+/* lab 13 */
+
+/* menu link of the current page */
+.site-header nav a.active {
+    color: #ffffff;
+    font-weight: bold;
+    text-decoration: underline;
+}
+
+/* loading / empty list messages on dark background */
+.page-message {
+    color: #dbc4b6;
+    text-align: center;
+}
+
+/* 404 page takes the whole width of the layout grid */
+.not-found {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: #dbc4b6;
+    font-size: 18px;
+}
+
+/* links under route details */
+.page-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 16px;
+}
+
+/* routes on the map are links to their details pages */
+.routes-map a {
+    cursor: pointer;
 }

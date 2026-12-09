@@ -15,57 +15,19 @@
 <body>
 <header class="site-header">
     <h1>Карта веломаршрутів</h1>
+    <!-- data-link: links of the SPA, the router handles them without page reload -->
     <nav class = site-header>
-        <a href="#map">Карта</a>
-        <a href="#routes">Маршрути</a>
+        <a href="#/" data-link>Усі маршрути</a>
+        <a href="#/difficulty/easy" data-link>Легкі</a>
+        <a href="#/difficulty/medium" data-link>Середні</a>
+        <a href="#/difficulty/hard" data-link>Складні</a>
     </nav>
 </header>
 
-<main class = layout>
-    <section  class = "map_sec" id="map">
-        <h2>Карта</h2>
-        <div id="routes-map"></div>
-    </section>
-
-    <section class = "routes_sec" id="routes">
-        <h2>Маршрути</h2>
-        <div id="routes-root">
-            <article class = "route-card">
-                <h3>Маршрут №1</h3>
-                <p>
-                    Назва: Бориспіль - Багрянова гора<br>
-                    Довжина: 33,48км<br>
-                    Складніть: <span class="easy-level">легко</span>
-                </p>
-                <a href="#route-info">Деталі маршруту</a>
-            </article>
-            <article class = "route-card">
-                <h3>Маршрут №2</h3>
-                <p>
-                    Назва: Вабля - Київ<br>
-                    Довжина: 87,8км<br>
-                    Складніть: <span class="medium-level">посередньо</span>
-                </p>
-                <a href="#route-info">Деталі маршруту</a>
-            </article>
-            <article class = "route-card">
-                <h3>Маршрут №3</h3>
-                <p>
-                    Назва: Озеро Бучак<br>
-                    Довжина: 125,64км<br>
-                    Складніть: <span class="hard-level">складно</span>
-                </p>
-                <a href="#route-info">Деталі маршруту</a>
-            </article>
-        </div>
-
-
-    </section>
+<!-- the single container of the SPA: React renders every "page" here -->
+<main class = layout id="app">
+    <p class="page-message">Завантаження застосунку…</p>
 </main>
-<aside id="route-info">
-    <h2>Детальна інформація:</h2>
-    <div id="route-details"></div>
-</aside>
 
 <footer>
     <p>Навчальний проєкт.<br>2026</p>

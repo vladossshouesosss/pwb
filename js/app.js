@@ -47,9 +47,13 @@ class route{
 
     //classifies route difficulty level based on its length
     classifyDiffLevel(){
-        if(this.routeLength < 50){
+        return route.classifyByLength(this.routeLength)
+    }
+    // the same classification for plain length, used by the form (no route object there)
+    static classifyByLength(length){
+        if(length < 50){
             return 'easy-level'
-        }else if(this.routeLength < 100){
+        }else if(length < 100){
             return 'medium-level'
         }else{
             return 'hard-level'
@@ -307,9 +311,9 @@ async function deleteItem(id) {
         tx.onerror = () => reject(tx.error);
     });
 }
-function RouteCards({routeName, routeDiff, routeLength, routeNumber, isSelected, onDetails, onEdit, onDelete}){
+function RouteCards({routeName, routeDiff, routeLength, routeNumber, onEdit, onDelete}){
     return(
-        <article className={isSelected ? 'route-card is-selected' : 'route-card'}>
+        <article className="route-card">
             <h3>Маршрут №{routeNumber}</h3>
             <p>Назва: {routeName}
                 <br/>
@@ -319,8 +323,8 @@ function RouteCards({routeName, routeDiff, routeLength, routeNumber, isSelected,
                 <br/>
                 Складність: <span className={routeDiff}>{diffLabels[routeDiff] ?? 'Невідома'}</span>
             </p>
-            {/* href still scrolls the page to the aside, onClick tells App which route was chosen */}
-            <a href="#route-info" onClick={onDetails}>Деталі маршруту</a>
+            {/* data-link: click is handled by the router, page /routes/:id is shown without reload */}
+            <a href={`#/routes/${routeNumber}`} data-link="">Деталі маршруту</a>
             <div className="card-actions">
                 <button type="button" onClick={onEdit}>Редагувати</button>
                 <button type="button" onClick={onDelete}>Видалити</button>
@@ -437,8 +441,9 @@ function RoutesMap({ items }){
                 const points = buildRoutePoints(r, i, items.length, maxKm, center);
                 const [endX, endY] = points[points.length - 1];
                 const color = diffColors[r.difficulty] ?? '#666666';
+                // every line on the map is a link to the details page of its route
                 return (
-                    <g key={r.id}>
+                    <a key={r.id} href={`#/routes/${r.id}`} data-link="">
                         <title>{`№${r.id} ${r.name} — ${r.distanceKm} км`}</title>
                         <polyline points={points.map((p) => p.join(',')).join(' ')}
                                   fill="none" stroke={color} strokeWidth="5"
@@ -446,7 +451,7 @@ function RoutesMap({ items }){
                         <circle cx={endX} cy={endY} r="13" fill="#ffffff" stroke={color} strokeWidth="3"/>
                         <text x={endX} y={endY} textAnchor="middle" dominantBaseline="central"
                               fontSize="12" fontWeight="bold" fill="#161616">{r.id}</text>
-                    </g>
+                    </a>
                 );
             })}
 
@@ -779,8 +784,139 @@ function RouteDetails({ route }){
         </div>
     );
 }
+/*
+hash-based routing: path of the "page" is stored after # (for example #/routes/3).
+browser never sends this part of URL to the server, so changing it doesn't
+reload the document, and it works on GitHub Pages and even from file://
+without any server settings (History API would need index.html fallback for F5)
+ */
 
-const emptyForm = { name: '', distanceKm: '', difficulty: 'null' };
+// difficulty level in URL (/difficulty/easy) -> difficulty value in data
+const levelBySlug = {
+    easy: 'easy-level',
+    medium: 'medium-level',
+    hard: 'hard-level',
+};
+
+// current path from the address bar, "/" when hash is empty
+function getCurrentPath(){
+    return location.hash.slice(1) || '/';
+}
+
+// changes hash, browser fires hashchange and App renders the new page
+function navigate(path){
+    if (getCurrentPath() === path) {
+        return;
+    }
+    location.hash = path;
+}
+
+/*
+internal links are marked with data-link attribute:
+click is intercepted (preventDefault) and goes through navigate()
+ctrl/cmd/shift or middle click still opens the link in new tab as usual
+ */
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[data-link]');
+    if (!link) return;
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    navigate(link.getAttribute('href').replace(/^#/, ''));
+});
+
+/*
+route table of the application: path pattern -> view function.
+segments starting with ":" are parameters, matchRoute() puts their values into params.
+every view gets (params, app), where app contains data from IndexedDB
+and render helpers of App, and returns content for <main id="app">
+ */
+const routeTable = [
+    { path: '/', view: homeView },
+    { path: '/routes/:id', view: routeDetailsView },
+    { path: '/difficulty/:level', view: difficultyView },
+];
+
+/*
+compares path with every pattern of routeTable segment by segment
+returns { view, params } of the first matching route or null (page 404)
+ */
+function matchRoute(path){
+    const pathParts = path.split('/').filter(Boolean);
+    for (const route of routeTable) {
+        const routeParts = route.path.split('/').filter(Boolean);
+        if (routeParts.length !== pathParts.length) continue;
+        const params = {};
+        const isMatch = routeParts.every((part, i) => {
+            if (part.startsWith(':')) {
+                params[part.slice(1)] = decodeURIComponent(pathParts[i]);
+                return true;
+            }
+            return part === pathParts[i];
+        });
+        if (isMatch) {
+            return { view: route.view, params };
+        }
+    }
+    return null;
+}
+
+/*
+React hook: returns current path and re-renders component on hashchange
+(link click, browser "back"/"forward", manual change of address)
+ */
+function useCurrentPath(){
+    const [path, setPath] = useState(getCurrentPath());
+    React.useEffect(() => {
+        const onHashChange = () => {
+            setPath(getCurrentPath());
+            // new "page" starts from the top, like after a real page change
+            window.scrollTo(0, 0);
+        };
+        window.addEventListener('hashchange', onHashChange);
+        return () => window.removeEventListener('hashchange', onHashChange);
+    }, []);
+    return path;
+}
+
+// "/" - list of all routes with the map and the form
+function homeView(params, app){
+    return app.renderRoutesPage(app.items, 'Усі маршрути');
+}
+
+// "/routes/:id" - details of one route: data, elevation profile and the route on the map
+function routeDetailsView({ id }, app){
+    if (app.dbStatus === 'loading') {
+        return app.renderLoading();
+    }
+    const route = app.items.find((r) => r.id === Number(id));
+    if (!route) {
+        return notFoundView({}, app, `Маршрут №${id} не знайдено. Можливо, його було видалено.`);
+    }
+    return app.renderDetailsPage(route);
+}
+
+// "/difficulty/:level" - only routes of one difficulty level
+function difficultyView({ level }, app){
+    const difficulty = levelBySlug[level];
+    if (!difficulty) {
+        return notFoundView({}, app, `Рівня складності «${level}» не існує.`);
+    }
+    const filtered = app.items.filter((r) => r.difficulty === difficulty);
+    return app.renderRoutesPage(filtered, `Складність: ${diffLabels[difficulty]}`);
+}
+
+// page for unknown path (matchRoute returned null) or missing record
+function notFoundView(params, app, text = 'Такої сторінки не існує.'){
+    return (
+        <section className="not-found">
+            <h2>Не знайдено</h2>
+            <p>{text}</p>
+            <a href="#/" data-link="">На головну</a>
+        </section>
+    );
+}
+
+const emptyForm = { name: '', distanceKm: '' };
 
 function App() {
     const [items, setItems] = useState([]);
@@ -790,16 +926,17 @@ function App() {
     const [isLoading, setIsLoading] = useState(false);
     // 'loading' | 'ready' | 'error'
     const [dbStatus, setDbStatus] = useState('loading');
-    // id of the route opened in "Деталі маршруту" (null - nothing chosen)
-    const [selectedId, setSelectedId] = useState(null);
+    // current "page" of SPA, changes on hashchange
+    const path = useCurrentPath();
 
     const isReady = dbStatus === 'ready';
-    // route is taken from items by id, so after editing details show fresh data
-    const selectedRoute = items.find((r) => r.id === selectedId) ?? null;
 
-    const visibleItems = form.difficulty === 'null'
-        ? items
-        : items.filter((r) => r.difficulty === form.difficulty);
+    // highlights menu link of the current page (menu is static HTML outside React)
+    React.useEffect(() => {
+        document.querySelectorAll('.site-header nav a[data-link]').forEach((link) => {
+            link.classList.toggle('active', link.getAttribute('href') === '#' + path);
+        });
+    }, [path]);
 
     // re-renders the list with data from IndexedDB, called after every CRUD operation
     const refresh = async () => {
@@ -851,21 +988,19 @@ function App() {
 
     const resetForm = () => {
         setEditingId(null);
-        setForm((prev) => ({ ...emptyForm, difficulty: prev.difficulty }));
+        setForm(emptyForm);
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
 
-        if (form.difficulty === 'null') {
-            setMessage('Оберіть рівень складності для маршруту');
-            return;
-        }
-
+        // difficulty is not chosen by user, it is calculated from length
+        // by the same rule as for starting routes and routes from API
+        const distanceKm = Number(form.distanceKm);
         const routeData = {
             name: form.name.trim(),
-            distanceKm: Number(form.distanceKm),
-            difficulty: form.difficulty,
+            distanceKm,
+            difficulty: route.classifyByLength(distanceKm),
         };
 
         try {
@@ -898,7 +1033,7 @@ function App() {
     // puts route data into form, submit will update it instead of adding
     const handleEdit = (r) => {
         setEditingId(r.id);
-        setForm({ name: r.name, distanceKm: String(r.distanceKm), difficulty: r.difficulty });
+        setForm({ name: r.name, distanceKm: String(r.distanceKm) });
         setMessage('');
     };
 
@@ -906,8 +1041,6 @@ function App() {
         try {
             await deleteItem(id);
             if (editingId === id) resetForm();
-            // id can be given to a new route later, so details must be closed
-            if (selectedId === id) setSelectedId(null);
             await refresh();
         } catch (error) {
             console.error(error);
@@ -938,96 +1071,149 @@ function App() {
         }
     };
 
-    // the map lives in another section of the page, so it is rendered there through portal
-    const mapRoot = document.getElementById('routes-map');
-    // details are in <aside> outside of routes-root, so they are rendered there through portal too
-    const detailsRoot = document.getElementById('route-details');
+    const renderLoading = () => <p className="page-message">Завантаження маршрутів…</p>;
 
-    return (
-        <div className="routes-panel">
-            {mapRoot && ReactDOM.createPortal(<RoutesMap items={items}/>, mapRoot)}
-            {detailsRoot && ReactDOM.createPortal(<RouteDetails route={selectedRoute}/>, detailsRoot)}
-            <div className="cards">
-                {dbStatus === 'loading' && <p>Завантаження маршрутів…</p>}
-                {visibleItems.map((r) => (
-                    <RouteCards
-                        key={r.id}
-                        routeNumber={r.id}
-                        routeName={r.name}
-                        routeLength={r.distanceKm}
-                        routeDiff={r.difficulty}
-                        isSelected={r.id === selectedId}
-                        onDetails={() => setSelectedId(r.id)}
-                        onEdit={() => handleEdit(r)}
-                        onDelete={() => handleDelete(r.id)}
-                    />
-                ))}
-            </div>
+    /*
+    page with a list of routes: map + cards + form
+    used by "/" (all routes) and "/difficulty/:level" (filtered list),
+    the same components RoutesMap and RouteCards render both pages
+     */
+    const renderRoutesPage = (list, title) => (
+        <>
+            <section className="map_sec">
+                <h2>Карта</h2>
+                <RoutesMap items={list}/>
+            </section>
 
-            <form className="omni-card" id="route-add-form" onSubmit={handleSubmit}>
-                {dbStatus === 'error' && (
-                    <p className="form-message">
-                        Не вдалося відкрити сховище даних (IndexedDB). Можливо, браузер у режимі
-                        приватного перегляду або блокує збереження даних. Маршрути не зберігатимуться.
-                    </p>
-                )}
-                <p>
-                    <label htmlFor="name">Введіть ім'я</label>
-                    <input
-                        type="text"
-                        id="name"
-                        name="name"
-                        required
-                        minLength={3}
-                        maxLength={75}
-                        value={form.name}
-                        onChange={handleChange}
-                    />
-                </p>
-                <p>
-                    <label htmlFor="distanceKm">Довжина маршруту:</label>
-                    <input
-                        type="number"
-                        id="distanceKm"
-                        name="distanceKm"
-                        required
-                        min="0.1"
-                        max="300"
-                        step="any"
-                        value={form.distanceKm}
-                        onChange={handleChange}
-                    />
-                </p>
-                <label htmlFor="diff-select">Виберіть рівень складності</label>
-                <select
-                    id="diff-select"
-                    name="difficulty"
-                    value={form.difficulty}
-                    onChange={handleChange}
-                >
-                    <option value="null">Усі</option>
-                    <option value="easy-level">Легкий</option>
-                    <option value="medium-level">Середній</option>
-                    <option value="hard-level">Високий</option>
-                </select>
-
-                {message && <p className="form-message">{message}</p>}
-
-                <div className="form-buttons" id="form-buttons">
-                    <button type="submit" disabled={!isReady}>
-                        {editingId !== null ? 'Зберегти зміни' : 'Додати маршрут'}
-                    </button>
-                    {editingId !== null ? (
-                        <button type="button" onClick={resetForm}>Скасувати</button>
-                    ) : (
-                        <button type="button" onClick={handleLoadCommunity} disabled={isLoading || !isReady}>
-                            {isLoading ? 'Завантаження…' : 'Маршрути від користувачів'}
-                        </button>
+            <section className="routes_sec">
+                <h2>{title}</h2>
+                <div className="routes-panel">
+                    {dbStatus === 'loading' && renderLoading()}
+                    {dbStatus !== 'loading' && list.length === 0 && (
+                        <p className="page-message">Тут поки немає маршрутів.</p>
                     )}
-                    <button type="button" onClick={handleRefresh}>Оновити</button>
+                    <div className="cards">
+                        {list.map((r) => (
+                            <RouteCards
+                                key={r.id}
+                                routeNumber={r.id}
+                                routeName={r.name}
+                                routeLength={r.distanceKm}
+                                routeDiff={r.difficulty}
+                                onEdit={() => handleEdit(r)}
+                                onDelete={() => handleDelete(r.id)}
+                            />
+                        ))}
+                    </div>
+                    {renderForm()}
                 </div>
-            </form>
-        </div>
+            </section>
+        </>
     );
+
+    /*
+    details page of one route: the route alone on the map,
+    data and elevation profile from RouteDetails (practical work 12)
+     */
+    const renderDetailsPage = (route) => {
+        const levelSlug = Object.keys(levelBySlug).find((slug) => levelBySlug[slug] === route.difficulty);
+        return (
+            <>
+                <section className="map_sec">
+                    <h2>Карта</h2>
+                    <RoutesMap items={[route]}/>
+                </section>
+
+                <section className="routes_sec">
+                    <h2>Деталі маршруту</h2>
+                    <aside id="route-info">
+                        <RouteDetails route={route}/>
+                    </aside>
+                    <nav className="page-links">
+                        <a href="#/" data-link="">← Усі маршрути</a>
+                        {levelSlug && (
+                            <a href={`#/difficulty/${levelSlug}`} data-link="">
+                                Інші маршрути зі складністю «{diffLabels[route.difficulty]}»
+                            </a>
+                        )}
+                    </nav>
+                </section>
+            </>
+        );
+    };
+
+    const renderForm = () => (
+        <form className="omni-card" id="route-add-form" onSubmit={handleSubmit}>
+            {dbStatus === 'error' && (
+                <p className="form-message">
+                    Не вдалося відкрити сховище даних (IndexedDB). Можливо, браузер у режимі
+                    приватного перегляду або блокує збереження даних. Маршрути не зберігатимуться.
+                </p>
+            )}
+            <p>
+                <label htmlFor="name">Введіть ім'я</label>
+                <input
+                    type="text"
+                    id="name"
+                    name="name"
+                    required
+                    minLength={3}
+                    maxLength={75}
+                    value={form.name}
+                    onChange={handleChange}
+                />
+            </p>
+            <p>
+                <label htmlFor="distanceKm">Довжина маршруту:</label>
+                <input
+                    type="number"
+                    id="distanceKm"
+                    name="distanceKm"
+                    required
+                    min="0.1"
+                    max="300"
+                    step="any"
+                    value={form.distanceKm}
+                    onChange={handleChange}
+                />
+            </p>
+            {/* difficulty is calculated from length, user only sees the result */}
+            {Number(form.distanceKm) > 0 && (
+                <p>
+                    Складність: <span className={route.classifyByLength(Number(form.distanceKm))}>
+                        {diffLabels[route.classifyByLength(Number(form.distanceKm))]}
+                    </span>
+                </p>
+            )}
+
+            {message && <p className="form-message">{message}</p>}
+
+            <div className="form-buttons" id="form-buttons">
+                <button type="submit" disabled={!isReady}>
+                    {editingId !== null ? 'Зберегти зміни' : 'Додати маршрут'}
+                </button>
+                {editingId !== null ? (
+                    <button type="button" onClick={resetForm}>Скасувати</button>
+                ) : (
+                    <button type="button" onClick={handleLoadCommunity} disabled={isLoading || !isReady}>
+                        {isLoading ? 'Завантаження…' : 'Маршрути від користувачів'}
+                    </button>
+                )}
+                <button type="button" onClick={handleRefresh}>Оновити</button>
+            </div>
+        </form>
+    );
+
+    // data and render helpers that view functions from routeTable use
+    const app = { items, dbStatus, renderRoutesPage, renderDetailsPage, renderLoading };
+
+    /*
+    router: finds view for current path and calls it.
+    React replaces old content of <main id="app"> with returned page
+    (equivalent of container.innerHTML = '' + new render), document is not reloaded
+     */
+    const match = matchRoute(path);
+    return match ? match.view(match.params, app) : notFoundView({}, app);
 }
-ReactDOM.createRoot(document.getElementById('routes-root')).render(<App />);
+// root is the single page container <main id="app">, all "pages" are rendered there
+ReactDOM.createRoot(document.getElementById('app')).render(<App />);
