@@ -1,0 +1,17 @@
+{
+  "name": "bike-routes-server",
+  "version": "1.0.0",
+  "description": "Локальний сервер застосунку «Карта веломаршрутів»: API маршрутів і статичні файли клієнта",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "author": "Коршуков В.В.",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "private": true,
+  "keywords": [],
+  "type": "commonjs"
+}

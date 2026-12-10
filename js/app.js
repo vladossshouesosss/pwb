@@ -1,4 +1,5 @@
-const URL = 'https://jsonplaceholder.typicode.com/users'
+// routes come from our own Node.js server (server/server.js), same origin as the page
+const URL = '/api/routes'
 const lineBreaker = '\r\n'
 const cards = document.querySelectorAll('.route-card');
 for(const card of cards) {
@@ -181,18 +182,12 @@ for (const route of routes) {
 }
 console.log(calcTotalRoutesLength())
 /*
-returns random number from range
-including its end
- */
-function getRandomFromRange(min, max){
-    return Math.random() * (max - min + Number.EPSILON) + min;
-}
-/*
-gets data from api, turns it into array of JSONs
-then adds to array of routes each route
-with name of authors and city where route is located
-uses random function for length since there are no data
-about it in api
+gets routes from local server (GET /api/routes) and turns them into
+objects of the app {name, distanceKm, difficulty}.
+server already returns data of our domain, so random length from
+practical work 9 (JSONPlaceholder had no routes) is not needed anymore.
+difficulty comes as easy / medium / hard and is converted to
+easy-level / medium-level / hard-level used in the app
  */
 async function loadData(){
     const response = await fetch(URL)
@@ -200,14 +195,12 @@ async function loadData(){
         throw new Error(`Код ${response.status}`);
     }
     const data = await response.json()
-    const inputData = document.getElementById('distanceKm');
 
-    return data.map((record) => {
-        const distance = parseFloat(
-            getRandomFromRange(parseFloat(inputData.min), parseFloat(inputData.max)).toFixed(2)
-        )
-        return new route(`Маршрут по ${record.address.city} від ${record.name}`, distance).toJSON()
-    })
+    return data.map((record) => ({
+        name: record.name,
+        distanceKm: record.distanceKm,
+        difficulty: levelBySlug[record.difficulty] ?? route.classifyByLength(record.distanceKm),
+    }))
 }
 const inputData = document.getElementById('lengthKm');
 
@@ -1196,7 +1189,7 @@ function App() {
                     <button type="button" onClick={resetForm}>Скасувати</button>
                 ) : (
                     <button type="button" onClick={handleLoadCommunity} disabled={isLoading || !isReady}>
-                        {isLoading ? 'Завантаження…' : 'Маршрути від користувачів'}
+                        {isLoading ? 'Завантаження…' : 'Маршрути з сервера'}
                     </button>
                 )}
                 <button type="button" onClick={handleRefresh}>Оновити</button>

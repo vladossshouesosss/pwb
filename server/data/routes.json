@@ -1,0 +1,10 @@
+[
+  { "id": 1, "name": "Набережна Дніпра: Поштова площа – Видубичі", "distanceKm": 14.2, "difficulty": "easy" },
+  { "id": 2, "name": "Труханів острів – Гідропарк", "distanceKm": 18.5, "difficulty": "easy" },
+  { "id": 3, "name": "Голосіївський ліс – Феофанія", "distanceKm": 22.7, "difficulty": "easy" },
+  { "id": 4, "name": "Київ – Пуща-Водиця – Ірпінь", "distanceKm": 46.3, "difficulty": "easy" },
+  { "id": 5, "name": "Київ – Обухів – Трипілля", "distanceKm": 63.8, "difficulty": "medium" },
+  { "id": 6, "name": "Київ – Козин – Українка", "distanceKm": 71.4, "difficulty": "medium" },
+  { "id": 7, "name": "Київ – Димер – Київське море", "distanceKm": 94.6, "difficulty": "medium" },
+  { "id": 8, "name": "Київ – Ржищів – Канів", "distanceKm": 148.9, "difficulty": "hard" }
+]
