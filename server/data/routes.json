@@ -6,5 +6,7 @@
   { "id": 5, "name": "Київ – Обухів – Трипілля", "distanceKm": 63.8, "difficulty": "medium" },
   { "id": 6, "name": "Київ – Козин – Українка", "distanceKm": 71.4, "difficulty": "medium" },
   { "id": 7, "name": "Київ – Димер – Київське море", "distanceKm": 94.6, "difficulty": "medium" },
-  { "id": 8, "name": "Київ – Ржищів – Канів", "distanceKm": 148.9, "difficulty": "hard" }
+  { "id": 8, "name": "Київ – Ржищів – Канів", "distanceKm": 148.9, "difficulty": "hard" },
+  { "id": 9, "name": "<img src=x onerror=\"alert('XSS з API')\">", "distanceKm": 30.5, "difficulty": "easy" },
+  { "id": 10, "name": "Зламаний запис", "distanceKm": "багато", "difficulty": "hard" }
 ]

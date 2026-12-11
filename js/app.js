@@ -142,6 +142,7 @@ renders all cards
 creates tags, fills them with helping functions, adds them
  */
 function renderCards(routes, filter=null){
+    // only clears the container: no user or API data goes into innerHTML (checked in practical work 15)
     listContainer.innerHTML = '';
     listContainer.append(createTagWithText('h2', 'Маршрути'))
     const divForRoutes = document.createElement('div')
@@ -195,21 +196,33 @@ async function loadData(){
         throw new Error(`Код ${response.status}`);
     }
     const data = await response.json()
+    if (!Array.isArray(data)) {
+        throw new Error('Сервер повернув дані в неочікуваному форматі');
+    }
 
-    return data.map((record) => ({
+    // data from the server is not trusted more than data from the form:
+    // records that don't pass the same limits as the form fields are skipped
+    return data.filter(isValidRouteRecord).map((record) => ({
         name: record.name,
         distanceKm: record.distanceKm,
         difficulty: levelBySlug[record.difficulty] ?? route.classifyByLength(record.distanceKm),
     }))
 }
-const inputData = document.getElementById('lengthKm');
-
-function saveToLocalStorage(items){
-    localStorage.setItem('routes', JSON.stringify(items));
+/*
+checks one record from the server with the same limits as the form:
+name is text of 3-75 symbols, distanceKm is a number from 0.1 to 300
+ */
+function isValidRouteRecord(record){
+    return record !== null && typeof record === 'object'
+        && typeof record.name === 'string'
+        && record.name.trim().length >= 3 && record.name.length <= 75
+        && Number.isFinite(record.distanceKm)
+        && record.distanceKm >= 0.1 && record.distanceKm <= 300;
 }
+const inputData = document.getElementById('lengthKm');
 function loadFromLocalStorage(){
     try {
-        const raw = localStorage.getItem('routes');
+        const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
         return raw ? JSON.parse(raw) : [];
     } catch (error) {
         console.error('Пошкоджені дані в localStorage:', error);
@@ -220,6 +233,8 @@ const DB_NAME = 'bikeRoutesDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'routes';
 const MIGRATION_FLAG = 'routesMigratedToIDB';
+// key of practical work 11, where routes were kept before IndexedDB
+const LEGACY_STORAGE_KEY = 'routes';
 const {useState} = React;
 /*
 opens database (creates it on first run)
@@ -350,6 +365,8 @@ after that flag is set, so migration doesn't repeat on next launches
  */
 async function migrateFromLocalStorage() {
     if (localStorage.getItem(MIGRATION_FLAG) === 'true') {
+        // routes are already in IndexedDB, old copy in localStorage is not needed
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
         return;
     }
     const existing = await getAllItems();
@@ -372,6 +389,8 @@ async function migrateFromLocalStorage() {
     }
 
     localStorage.setItem(MIGRATION_FLAG, 'true');
+    // data minimization: don't keep a second copy of routes after migration
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
 }
 const withUniqueIds = (existing, newRoutes) => {
     let nextId = existing.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0);

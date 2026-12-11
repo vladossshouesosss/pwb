@@ -24,6 +24,36 @@ app.use((req, res, next) => {
     next();
 });
 
+/*
+security headers for every response (practical work 15)
+- X-Powered-By is turned off, so the server doesn't tell that it is Express
+- nosniff: browser uses Content-Type as is (JSON is never treated as HTML/JS)
+- Content-Security-Policy: scripts only from this server and unpkg.com,
+  fetch only to this server, no plugins, no <base>, page can't be put into iframe.
+  'unsafe-inline' and 'unsafe-eval' are needed only because Babel compiles JSX
+  in the browser and runs result as inline script; with a build step they can be removed
+ */
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+    res.set({
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': [
+            "default-src 'self'",
+            "script-src 'self' https://unpkg.com 'unsafe-inline' 'unsafe-eval'",
+            "style-src 'self'",
+            "img-src 'self' data:",
+            "connect-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+        ].join('; '),
+    });
+    next();
+});
+
 // api
 
 // list of all routes, res.json sets Content-Type: application/json
